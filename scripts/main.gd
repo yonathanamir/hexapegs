@@ -5,6 +5,10 @@ extends Node2D
 @onready var line_layer = $LineLayer
 @onready var score_label: Label = $UI/ScoreLabel
 @onready var direction_label: Label = $UI/DirectionLabel
+@onready var ticks_label: Label = $UI/TicksLabel
+@onready var game_over_overlay: Control = $UI/GameOverOverlay
+@onready var final_score_label: Label = $UI/GameOverOverlay/VBox/FinalScoreLabel
+@onready var restart_button: Button = $UI/GameOverOverlay/VBox/RestartButton
 
 var is_panning: bool = false
 var drag_peg_id: int = -1
@@ -12,6 +16,7 @@ var drag_peg_id: int = -1
 const ZOOM_SPEED: float = 0.1
 const MIN_ZOOM: float = 0.2
 const MAX_ZOOM: float = 3.0
+const GLOW_DURATION: float = 1.0
 const DESTROY_DURATION: float = 0.5
 const SLIDE_DURATION: float = 0.7
 
@@ -19,19 +24,30 @@ const SLIDE_DURATION: float = 0.7
 func _ready():
 	camera.make_current()
 	GameState.score_changed.connect(_on_score_changed)
+	GameState.ticks_changed.connect(_on_ticks_changed)
+	GameState.game_over_triggered.connect(_on_game_over)
 	GameState.animation_finished.connect(_on_animation_finished)
+	restart_button.pressed.connect(_on_restart)
+	game_over_overlay.visible = false
 	_update_direction_label()
 
 
 func _process(delta: float):
-	if GameState.anim_phase == 1:
+	if GameState.anim_phase == 1:  # glow
+		GameState.anim_progress += delta / GLOW_DURATION
+		if GameState.anim_progress >= 1.0:
+			GameState.anim_progress = 1.0
+			GameState.start_destroy_phase()
+		hex_grid.queue_redraw()
+		line_layer.queue_redraw()
+	elif GameState.anim_phase == 2:  # destroy
 		GameState.anim_progress += delta / DESTROY_DURATION
 		if GameState.anim_progress >= 1.0:
 			GameState.anim_progress = 1.0
 			GameState.start_slide_phase()
 		hex_grid.queue_redraw()
 		line_layer.queue_redraw()
-	elif GameState.anim_phase == 2:
+	elif GameState.anim_phase == 3:  # slide
 		GameState.anim_progress += delta / SLIDE_DURATION
 		if GameState.anim_progress >= 1.0:
 			GameState.anim_progress = 1.0
@@ -41,7 +57,7 @@ func _process(delta: float):
 
 
 func _unhandled_input(event: InputEvent):
-	if GameState.is_animating:
+	if GameState.is_animating or GameState.is_game_over:
 		return
 
 	if event is InputEventMouseButton:
@@ -135,21 +151,27 @@ func _end_drag():
 		if world_pos.distance_to(peg_pos) <= GameState.PEG_GRAB_RADIUS:
 			var added_pairs = GameState.add_edge(drag_peg_id, target_peg)
 			if not added_pairs.is_empty():
-				# Check each new sub-edge for polygon completion
-				var score_results: Array = []
-				var seen_polys: Dictionary = {}
-				for pair in added_pairs:
-					var result = GameState.try_score_polygon(pair[0], pair[1])
-					if not result.is_empty():
-						# Deduplicate by sorted vertex set
-						var key_arr = result["polygon"].duplicate()
-						key_arr.sort()
-						var key = str(key_arr)
-						if not seen_polys.has(key):
-							seen_polys[key] = true
-							score_results.append(result)
-				if not score_results.is_empty():
-					GameState.execute_scores(score_results)
+				# Spend 1 tick per line drawn by the player
+				var can_continue = GameState.spend_tick()
+				if not can_continue:
+					# Game over — skip polygon checking
+					pass
+				else:
+					# Check each new sub-edge for polygon completion
+					var score_results: Array = []
+					var seen_polys: Dictionary = {}
+					for pair in added_pairs:
+						var result = GameState.try_score_polygon(pair[0], pair[1])
+						if not result.is_empty():
+							# Deduplicate by sorted vertex set
+							var key_arr = result["polygon"].duplicate()
+							key_arr.sort()
+							var key = str(key_arr)
+							if not seen_polys.has(key):
+								seen_polys[key] = true
+								score_results.append(result)
+					if not score_results.is_empty():
+						GameState.execute_scores(score_results)
 
 	drag_peg_id = -1
 	line_layer.drag_active = false
@@ -159,6 +181,23 @@ func _end_drag():
 
 func _on_score_changed(new_score: int):
 	score_label.text = "Score: %d" % new_score
+
+
+func _on_ticks_changed(new_ticks: int):
+	ticks_label.text = "Ticks: %d" % new_ticks
+
+
+func _on_game_over():
+	final_score_label.text = "Score: %d" % GameState.score
+	game_over_overlay.visible = true
+
+
+func _on_restart():
+	game_over_overlay.visible = false
+	GameState.reset_game()
+	_update_direction_label()
+	hex_grid.queue_redraw()
+	line_layer.queue_redraw()
 
 
 func _on_animation_finished():

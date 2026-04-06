@@ -62,29 +62,37 @@ func _draw():
 				continue
 
 			var corners_arr = GameState.hex_corners(hex_center)
-			var destroy_t = GameState.get_destroy_progress(peg_id)
+			var is_cleared = GameState.cleared_peg_set.has(peg_id)
 
-			# --- Phase 1: cleared pegs shrink "into the screen" ---
+			# --- Phase 1 (glow): highlight scored hexes with bright fill ---
+			if GameState.anim_phase == 1 and is_cleared:
+				var pulse = 0.5 + 0.5 * sin(GameState.anim_progress * TAU * 2.0)
+				draw_colored_polygon(corners_arr, Color(1.0, 0.9, 0.3, 0.2 + 0.15 * pulse))
+				var closed_g = PackedVector2Array(corners_arr)
+				closed_g.append(corners_arr[0])
+				draw_polyline(closed_g, Color(1.0, 0.85, 0.3, 0.6 + 0.3 * pulse), 2.0, true)
+				draw_circle(hex_center, GameState.PEG_RADIUS, Color(1.0, 0.9, 0.4))
+				continue
+
+			# --- Phase 2 (destroy): cleared pegs shrink "into the screen" ---
+			var destroy_t = GameState.get_destroy_progress(peg_id)
 			if destroy_t > 0.0:
-				var ease_t = destroy_t * destroy_t  # ease-in (accelerates)
+				var ease_t = destroy_t * destroy_t
 				var s = 1.0 - ease_t
 				var alpha = 1.0 - ease_t
 				if s > 0.01:
-					# Scale hex corners toward center
 					var sc = PackedVector2Array()
 					for c in corners_arr:
 						sc.append(hex_center + (c - hex_center) * s)
-					# Gold fill on shrinking hex
 					draw_colored_polygon(sc, Color(1.0, 0.85, 0.0, 0.45 * alpha))
 					var sc_closed = PackedVector2Array(sc)
 					sc_closed.append(sc[0])
 					draw_polyline(sc_closed, Color(0.5, 0.4, 0.15, alpha), 1.5, true)
-					# Shrinking peg
 					draw_circle(hex_center, GameState.PEG_RADIUS * s, Color(0.8, 0.7, 0.2, alpha))
 				continue
 
-			# --- Phase 2: cleared pegs at old position → draw empty cell ---
-			if GameState.anim_phase == 2 and GameState.cleared_peg_set.has(peg_id):
+			# --- Phase 3 (slide): cleared pegs at old position → draw empty cell ---
+			if GameState.anim_phase == 3 and is_cleared:
 				var closed = PackedVector2Array(corners_arr)
 				closed.append(corners_arr[0])
 				draw_polyline(closed, Color(0.25, 0.25, 0.3), 1.5, true)

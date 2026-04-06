@@ -35,10 +35,12 @@ var adjacency: Dictionary = {}       # peg_id -> Array[peg_id]
 
 # --- Game state ---
 var score: int = 0
+var ticks: int = 5
 var collapse_direction: int = 0
+var is_game_over: bool = false
 
 # --- Animation ---
-# anim_phase: 0=idle, 1=destroy (shrink into screen), 2=slide (fill gaps)
+# anim_phase: 0=idle, 1=glow, 2=destroy (shrink into screen), 3=slide (fill gaps)
 var anim_phase: int = 0
 var anim_progress: float = 0.0      # 0→1 within current phase
 var anim_moves: Dictionary = {}      # peg_id -> [old_coord, new_coord]
@@ -50,11 +52,14 @@ var is_animating: bool:
 # --- Scoring visual ---
 var scored_polygon: Array = []       # peg_ids forming the polygon
 var scored_enclosed: Array = []      # Vector2i coords enclosed
+var scored_acute_angles: Array = []  # [[pixel_pos, arc_start, arc_end], ...]
 
 # --- Fibonacci cache ---
 var _fib_cache: Array = [0, 1]
 
 signal score_changed(new_score: int)
+signal ticks_changed(new_ticks: int)
+signal game_over_triggered()
 signal animation_finished()
 
 
@@ -126,8 +131,8 @@ func get_peg_at(coord: Vector2i) -> int:
 func get_peg_pixel_pos(peg_id: int) -> Vector2:
 	if not peg_positions.has(peg_id):
 		return Vector2.ZERO
-	# Phase 2 (slide): interpolate non-cleared pegs; cleared stay at original pos
-	if anim_phase == 2 and anim_moves.has(peg_id) and not cleared_peg_set.has(peg_id):
+	# Phase 3 (slide): interpolate non-cleared pegs; cleared stay at original pos
+	if anim_phase == 3 and anim_moves.has(peg_id) and not cleared_peg_set.has(peg_id):
 		var old_px = hex_to_pixel(anim_moves[peg_id][0])
 		var new_px = hex_to_pixel(anim_moves[peg_id][1])
 		return old_px.lerp(new_px, _ease_out(anim_progress))
@@ -135,8 +140,8 @@ func get_peg_pixel_pos(peg_id: int) -> Vector2:
 
 
 func get_destroy_progress(peg_id: int) -> float:
-	## Returns 0.0 normally, or 0→1 during phase 1 for cleared pegs.
-	if anim_phase == 1 and cleared_peg_set.has(peg_id):
+	## Returns 0.0 normally, or 0→1 during phase 2 for cleared pegs.
+	if anim_phase == 2 and cleared_peg_set.has(peg_id):
 		return anim_progress
 	return 0.0
 
@@ -587,6 +592,67 @@ func try_score_polygon(a: int, b: int) -> Dictionary:
 	}
 
 
+func spend_tick() -> bool:
+	## Spend 1 tick for drawing a line. Returns false if game over.
+	ticks -= 1
+	ticks_changed.emit(ticks)
+	if ticks <= 0:
+		is_game_over = true
+		game_over_triggered.emit()
+		return false
+	return true
+
+
+func _count_acute_angles(polygon_ids: Array) -> int:
+	## Count vertices where the angle is acute (< 90°).
+	## Also appends visualization data to scored_acute_angles.
+	var count = 0
+	var n = polygon_ids.size()
+	if n < 3:
+		return 0
+	for i in n:
+		var prev_px = hex_to_pixel(peg_positions[polygon_ids[(i - 1 + n) % n]])
+		var curr_px = hex_to_pixel(peg_positions[polygon_ids[i]])
+		var next_px = hex_to_pixel(peg_positions[polygon_ids[(i + 1) % n]])
+		var v1 = (prev_px - curr_px).normalized()
+		var v2 = (next_px - curr_px).normalized()
+		if v1.dot(v2) > 0.001:  # cos(angle) > 0 → angle < 90°
+			count += 1
+			# Store arc data for rendering: [center, arc_start_angle, arc_end_angle]
+			var a1 = v1.angle()
+			var a2 = v2.angle()
+			var diff = fmod(a2 - a1 + TAU, TAU)
+			if diff > PI:
+				# Swap so arc spans the acute angle (< PI)
+				scored_acute_angles.append([curr_px, a2, a2 + (TAU - diff)])
+			else:
+				scored_acute_angles.append([curr_px, a1, a1 + diff])
+	return count
+
+
+func reset_game():
+	## Reset all state for a new game.
+	peg_id_counter = 0
+	peg_positions.clear()
+	grid.clear()
+	edges.clear()
+	adjacency.clear()
+	score = 0
+	ticks = 5
+	collapse_direction = 0
+	is_game_over = false
+	anim_phase = 0
+	anim_progress = 0.0
+	anim_moves.clear()
+	cleared_peg_set.clear()
+	scored_polygon.clear()
+	scored_enclosed.clear()
+	scored_acute_angles.clear()
+	_initialize_grid(12)
+	score_changed.emit(score)
+	ticks_changed.emit(ticks)
+
+
 func execute_scores(results: Array):
 	## Score one or more polygons simultaneously.
 	var total_points: int = 0
@@ -613,6 +679,15 @@ func execute_scores(results: Array):
 			for nb in neighbors:
 				remove_edge(pid, nb)
 
+	# Count acute angles across all scored polygons → earn ticks
+	scored_acute_angles.clear()
+	var acute_total: int = 0
+	for result in results:
+		acute_total += _count_acute_angles(result["polygon"])
+	ticks += acute_total
+	ticks_changed.emit(ticks)
+	print("[HP] acute angles: %d ticks earned (ticks now %d)" % [acute_total, ticks])
+
 	score += total_points
 	score_changed.emit(score)
 
@@ -625,8 +700,10 @@ func execute_scores(results: Array):
 		cleared.append(peg_positions[pid])
 	cleared.append_array(enclosed_list)
 
-	# Store for visual highlighting
-	scored_polygon = polygon_list
+	# Store for visual highlighting (array of polygon arrays, not flattened)
+	scored_polygon = []
+	for result in results:
+		scored_polygon.append(result["polygon"])
 	scored_enclosed = enclosed_list
 
 	# Build cleared peg set
@@ -712,7 +789,15 @@ func _compute_collapse(cleared_coords: Array) -> Dictionary:
 func _start_animation(moves: Dictionary):
 	anim_moves = moves
 	anim_progress = 0.0
-	anim_phase = 1  # start with destroy phase
+	anim_phase = 1  # start with glow phase
+	if cleared_peg_set.is_empty():
+		start_destroy_phase()
+
+
+func start_destroy_phase():
+	## Transition from glow phase to destroy phase.
+	anim_progress = 0.0
+	anim_phase = 2
 	if cleared_peg_set.is_empty():
 		start_slide_phase()
 
@@ -720,7 +805,7 @@ func _start_animation(moves: Dictionary):
 func start_slide_phase():
 	## Transition from destroy phase to slide phase.
 	anim_progress = 0.0
-	anim_phase = 2
+	anim_phase = 3
 	if anim_moves.is_empty():
 		finish_collapse()
 
@@ -744,4 +829,5 @@ func finish_collapse():
 	cleared_peg_set.clear()
 	scored_polygon.clear()
 	scored_enclosed.clear()
+	scored_acute_angles.clear()
 	animation_finished.emit()
