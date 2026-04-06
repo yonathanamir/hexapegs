@@ -9,6 +9,7 @@ extends Node2D
 @onready var game_over_overlay: Control = $UI/GameOverOverlay
 @onready var final_score_label: Label = $UI/GameOverOverlay/VBox/FinalScoreLabel
 @onready var restart_button: Button = $UI/GameOverOverlay/VBox/RestartButton
+@onready var cost_meter: Control = $UI/CostMeter
 
 var is_panning: bool = false
 var drag_peg_id: int = -1
@@ -33,6 +34,15 @@ func _ready():
 
 
 func _process(delta: float):
+	# Update cost meter during drag
+	if drag_peg_id >= 0:
+		var start_px = GameState.get_peg_pixel_pos(drag_peg_id)
+		var mouse_px = get_global_mouse_position()
+		var norm_dist = GameState.get_normalized_distance(start_px, mouse_px)
+		cost_meter.set_meter_value(norm_dist)
+	elif cost_meter.meter_value > 0.0:
+		cost_meter.set_meter_value(0.0)
+
 	if GameState.anim_phase == 1:  # glow
 		GameState.anim_progress += delta / GLOW_DURATION
 		if GameState.anim_progress >= 1.0:
@@ -149,21 +159,19 @@ func _end_drag():
 	if target_peg >= 0 and target_peg != drag_peg_id:
 		var peg_pos = GameState.get_peg_pixel_pos(target_peg)
 		if world_pos.distance_to(peg_pos) <= GameState.PEG_GRAB_RADIUS:
-			var added_pairs = GameState.add_edge(drag_peg_id, target_peg)
-			if not added_pairs.is_empty():
-				# Spend 1 tick per line drawn by the player
-				var can_continue = GameState.spend_tick()
-				if not can_continue:
-					# Game over — skip polygon checking
-					pass
-				else:
-					# Check each new sub-edge for polygon completion
+			# Check line cost before committing
+			var cost = GameState.compute_line_cost(drag_peg_id, target_peg)
+			if cost > GameState.MAX_LINE_COST:
+				print("[HP] _end_drag: line too long (cost %d > %d), rejected" % [cost, GameState.MAX_LINE_COST])
+			else:
+				var added_pairs = GameState.add_edge(drag_peg_id, target_peg)
+				if not added_pairs.is_empty():
+					# Check for polygon completion FIRST (so the closing line can score)
 					var score_results: Array = []
 					var seen_polys: Dictionary = {}
 					for pair in added_pairs:
 						var result = GameState.try_score_polygon(pair[0], pair[1])
 						if not result.is_empty():
-							# Deduplicate by sorted vertex set
 							var key_arr = result["polygon"].duplicate()
 							key_arr.sort()
 							var key = str(key_arr)
@@ -172,6 +180,8 @@ func _end_drag():
 								score_results.append(result)
 					if not score_results.is_empty():
 						GameState.execute_scores(score_results)
+					# Spend ticks AFTER scoring (acute angles may have added ticks)
+					GameState.spend_ticks(cost)
 
 	drag_peg_id = -1
 	line_layer.drag_active = false

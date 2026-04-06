@@ -87,7 +87,17 @@ func _draw():
 			draw_arc(center, 14.0, arc_start, arc_end, 12,
 				Color(0.3, 1.0, 0.4, 0.7 * alpha), 2.5, true)
 
-	# Draw drag preview line
+	# Draw drag preview line (color reflects cost)
 	if drag_active and drag_start_peg >= 0:
 		var start_pos = GameState.get_peg_pixel_pos(drag_start_peg)
-		draw_line(start_pos, mouse_world_pos, Color(0.2, 0.7, 0.9, 0.4), 2.0, true)
+		var norm_dist = GameState.get_normalized_distance(start_pos, mouse_world_pos)
+		var preview_color: Color
+		if norm_dist > GameState.MAX_LINE_COST:
+			preview_color = Color(0.9, 0.2, 0.2, 0.4)  # red — too far
+		elif norm_dist > 2.0:
+			preview_color = Color(0.95, 0.45, 0.2, 0.4)  # orange
+		elif norm_dist > 1.0:
+			preview_color = Color(0.95, 0.8, 0.2, 0.4)   # yellow
+		else:
+			preview_color = Color(0.2, 0.7, 0.9, 0.4)     # cyan — normal
+		draw_line(start_pos, mouse_world_pos, preview_color, 2.0, true)

@@ -6,6 +6,8 @@ const SQRT3: float = 1.7320508075688772
 const PEG_RADIUS: float = 6.0
 const PEG_GRAB_RADIUS: float = 20.0
 const MAX_GRID_RADIUS: int = 50
+const LATTICE_CONSTANT: float = SQRT3 * HEX_RADIUS  # ~69.28, distance between adjacent hex centers
+const MAX_LINE_COST: int = 3
 
 const HEX_NEIGHBORS = [
 	Vector2i(1, 0), Vector2i(-1, 0),
@@ -592,15 +594,26 @@ func try_score_polygon(a: int, b: int) -> Dictionary:
 	}
 
 
-func spend_tick() -> bool:
-	## Spend 1 tick for drawing a line. Returns false if game over.
-	ticks -= 1
+func spend_ticks(amount: int) -> bool:
+	## Spend ticks for drawing a line. Returns false if game over.
+	ticks -= amount
 	ticks_changed.emit(ticks)
 	if ticks <= 0:
 		is_game_over = true
 		game_over_triggered.emit()
 		return false
 	return true
+
+
+func compute_line_cost(a_id: int, b_id: int) -> int:
+	## Compute tick cost for a line between two pegs: ceil(distance / lattice_constant), capped.
+	var dist = hex_to_pixel(peg_positions[a_id]).distance_to(hex_to_pixel(peg_positions[b_id]))
+	return clampi(ceili(dist / LATTICE_CONSTANT - 0.001), 1, MAX_LINE_COST)
+
+
+func get_normalized_distance(from_px: Vector2, to_px: Vector2) -> float:
+	## Raw normalized distance for the cost meter (0.0 = same point, 1.0 = one lattice unit).
+	return from_px.distance_to(to_px) / LATTICE_CONSTANT
 
 
 func _count_acute_angles(polygon_ids: Array) -> int:

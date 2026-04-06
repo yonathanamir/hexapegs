@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3 uid="uid://bkl3fx3gna2ig"]
+[gd_scene load_steps=5 format=3 uid="uid://bkl3fx3gna2ig"]
 
 [ext_resource type="Script" uid="uid://ccklj4qp2sxqi" path="res://scripts/main.gd" id="1"]
 [ext_resource type="Script" uid="uid://bvanxswujq84n" path="res://scripts/hex_grid.gd" id="2"]
 [ext_resource type="Script" uid="uid://dtwl6d5gecocy" path="res://scripts/line_layer.gd" id="3"]
+[ext_resource type="Script" uid="uid://juysvv614hyn" path="res://scripts/cost_meter.gd" id="4"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1")
@@ -91,3 +92,13 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Play Again"
+
+[node name="CostMeter" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4")
