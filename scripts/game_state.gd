@@ -37,9 +37,10 @@ var adjacency: Dictionary = {}       # peg_id -> Array[peg_id]
 
 # --- Game state ---
 var score: int = 0
-var ticks: int = 5
+var ticks: int = 10
 var collapse_direction: int = 0
 var is_game_over: bool = false
+var shape_history: Dictionary = {}   # canonical_key -> {"count": int, "coords": Array[Vector2i]}
 
 # --- Animation ---
 # anim_phase: 0=idle, 1=glow, 2=destroy (shrink into screen), 3=slide (fill gaps)
@@ -643,6 +644,72 @@ func _count_acute_angles(polygon_ids: Array) -> int:
 	return count
 
 
+static func _hex_rotate(coord: Vector2i, rot: int) -> Vector2i:
+	## Rotate a hex axial coordinate by rot * 60° around the origin.
+	var q = coord.x
+	var r = coord.y
+	match rot:
+		0: return Vector2i(q, r)
+		1: return Vector2i(-r, q + r)
+		2: return Vector2i(-q - r, q)
+		3: return Vector2i(-q, -r)
+		4: return Vector2i(r, -q - r)
+		5: return Vector2i(q + r, -q)
+	return coord
+
+
+func _canonicalize_polygon(polygon_ids: Array) -> String:
+	## Canonical shape key invariant to translation, rotation, and reflection.
+	var n = polygon_ids.size()
+	var coords: Array = []
+	for pid in polygon_ids:
+		coords.append(peg_positions[pid])
+
+	var best_key = ""
+
+	# Try forward and reverse winding (handles reflection)
+	for reverse in [false, true]:
+		var ordered = coords.duplicate()
+		if reverse:
+			ordered.reverse()
+		for start in n:
+			var origin = ordered[start]
+			var relative: Array = []
+			for j in n:
+				relative.append(ordered[(start + j) % n] - origin)
+			for rot in 6:
+				var parts: PackedStringArray = PackedStringArray()
+				for v in relative:
+					var rv = _hex_rotate(v, rot)
+					parts.append("%d,%d" % [rv.x, rv.y])
+				var key = "|".join(parts)
+				if best_key == "" or key < best_key:
+					best_key = key
+	return best_key
+
+
+func _parse_shape_coords(key: String) -> Array:
+	## Parse a canonical key back into Array[Vector2i].
+	var coords: Array = []
+	for part in key.split("|"):
+		var xy = part.split(",")
+		coords.append(Vector2i(int(xy[0]), int(xy[1])))
+	return coords
+
+
+func get_shape_history_list() -> Array:
+	## Returns sorted array of {"key": String, "coords": Array, "count": int}.
+	var result: Array = []
+	for key in shape_history:
+		result.append({
+			"key": key,
+			"coords": shape_history[key]["coords"],
+			"count": shape_history[key]["count"],
+		})
+	result.sort_custom(func(a, b): return a["count"] > b["count"])
+	return result
+
+
 func reset_game():
 	## Reset all state for a new game.
 	peg_id_counter = 0
@@ -651,9 +718,10 @@ func reset_game():
 	edges.clear()
 	adjacency.clear()
 	score = 0
-	ticks = 5
+	ticks = 10
 	collapse_direction = 0
 	is_game_over = false
+	shape_history.clear()
 	anim_phase = 0
 	anim_progress = 0.0
 	anim_moves.clear()
@@ -692,14 +760,32 @@ func execute_scores(results: Array):
 			for nb in neighbors:
 				remove_edge(pid, nb)
 
-	# Count acute angles across all scored polygons → earn ticks
+	# Count acute angles, apply shape variety diminish, earn ticks
 	scored_acute_angles.clear()
-	var acute_total: int = 0
+	var ticks_earned: int = 0
 	for result in results:
-		acute_total += _count_acute_angles(result["polygon"])
-	ticks += acute_total
+		var poly = result["polygon"]
+		var acute = _count_acute_angles(poly)
+		# Shape variety: repeated shapes earn fewer ticks
+		var key = _canonicalize_polygon(poly)
+		var prev_count = shape_history[key]["count"] if shape_history.has(key) else 0
+		var diminished = maxi(0, acute - prev_count)
+		ticks_earned += diminished
+		# Record in history
+		if not shape_history.has(key):
+			shape_history[key] = {"count": 1, "coords": _parse_shape_coords(key)}
+		else:
+			shape_history[key]["count"] += 1
+		print("[HP] shape %s: %d acute, seen %d times before, ticks earned: %d" % [
+			key.left(30), acute, prev_count, diminished])
+	# Multi-shape combo bonus: scoring N>=2 shapes from one line earns N bonus ticks
+	var num_shapes = results.size()
+	if num_shapes >= 2:
+		ticks_earned += num_shapes
+		print("[HP] multi-shape combo: %d shapes = +%d bonus ticks" % [num_shapes, num_shapes])
+	ticks += ticks_earned
 	ticks_changed.emit(ticks)
-	print("[HP] acute angles: %d ticks earned (ticks now %d)" % [acute_total, ticks])
+	print("[HP] total ticks earned: %d (ticks now %d)" % [ticks_earned, ticks])
 
 	score += total_points
 	score_changed.emit(score)

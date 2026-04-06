@@ -10,6 +10,8 @@ extends Node2D
 @onready var final_score_label: Label = $UI/GameOverOverlay/VBox/FinalScoreLabel
 @onready var restart_button: Button = $UI/GameOverOverlay/VBox/RestartButton
 @onready var cost_meter: Control = $UI/CostMeter
+@onready var shapes_button: Button = $UI/ShapesButton
+@onready var shape_history_popup: Control = $UI/ShapeHistoryPopup
 
 var is_panning: bool = false
 var drag_peg_id: int = -1
@@ -29,7 +31,9 @@ func _ready():
 	GameState.game_over_triggered.connect(_on_game_over)
 	GameState.animation_finished.connect(_on_animation_finished)
 	restart_button.pressed.connect(_on_restart)
+	shapes_button.pressed.connect(_on_shapes_button)
 	game_over_overlay.visible = false
+	shape_history_popup.visible = false
 	_update_direction_label()
 
 
@@ -67,7 +71,7 @@ func _process(delta: float):
 
 
 func _unhandled_input(event: InputEvent):
-	if GameState.is_animating or GameState.is_game_over:
+	if GameState.is_animating or GameState.is_game_over or shape_history_popup.visible:
 		return
 
 	if event is InputEventMouseButton:
@@ -202,8 +206,14 @@ func _on_game_over():
 	game_over_overlay.visible = true
 
 
+func _on_shapes_button():
+	shape_history_popup.visible = not shape_history_popup.visible
+	shape_history_popup.queue_redraw()
+
+
 func _on_restart():
 	game_over_overlay.visible = false
+	shape_history_popup.visible = false
 	GameState.reset_game()
 	_update_direction_label()
 	hex_grid.queue_redraw()

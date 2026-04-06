@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3 uid="uid://bkl3fx3gna2ig"]
+[gd_scene load_steps=6 format=3 uid="uid://bkl3fx3gna2ig"]
 
 [ext_resource type="Script" uid="uid://ccklj4qp2sxqi" path="res://scripts/main.gd" id="1"]
 [ext_resource type="Script" uid="uid://bvanxswujq84n" path="res://scripts/hex_grid.gd" id="2"]
 [ext_resource type="Script" uid="uid://dtwl6d5gecocy" path="res://scripts/line_layer.gd" id="3"]
 [ext_resource type="Script" uid="uid://juysvv614hyn" path="res://scripts/cost_meter.gd" id="4"]
+[ext_resource type="Script" uid="uid://hp1j3sff3hnp" path="res://scripts/shape_history_popup.gd" id="5"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1")
@@ -40,7 +41,7 @@ offset_top = 84.0
 offset_right = 300.0
 offset_bottom = 108.0
 theme_override_font_sizes/font_size = 20
-text = "Ticks: 5"
+text = "Ticks: 10"
 
 [node name="GameOverOverlay" type="Control" parent="UI"]
 visible = false
@@ -92,6 +93,24 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Play Again"
+
+[node name="ShapesButton" type="Button" parent="UI"]
+offset_left = 20.0
+offset_top = 112.0
+offset_right = 110.0
+offset_bottom = 138.0
+theme_override_font_sizes/font_size = 16
+text = "Shapes"
+
+[node name="ShapeHistoryPopup" type="Control" parent="UI"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("5")
 
 [node name="CostMeter" type="Control" parent="UI"]
 layout_mode = 3
